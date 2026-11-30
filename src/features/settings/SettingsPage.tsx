@@ -91,8 +91,8 @@ export function SettingsPage() {
             </button>
           ) : isInstalled ? (
             <div className="row-inline" style={{ justifyContent: 'space-between' }}>
-              <span className="field-label">App</span>
-              <strong>Installed</strong>
+              <span className="field-label">Status</span>
+              <strong>App Installed</strong>
             </div>
           ) : (
             <p className="field-label">
