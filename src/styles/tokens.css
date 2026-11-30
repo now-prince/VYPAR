@@ -1,0 +1,80 @@
+/* WYPAR Design System Tokens — Rich Monochromatic Brown & Warm Cream Palette */
+:root {
+  /* Deep Espresso, Dark Chocolate, Coffee, Walnut, Cocoa, Taupe, Warm Beige & Cream */
+  --color-espresso: #1c110c;
+  --color-espresso-hero: #251914;
+  --color-espresso-elevated: #2a1b14;
+  --color-espresso-soft: #3b291f;
+  --color-espresso-border: #4f392b;
+
+  --color-walnut: #523b2d;
+  --color-brown-mid: #634a38;
+  --color-brown: #705b40;
+  --color-brown-muted: #795d47;
+  --color-brown-sand: #887153;
+  --color-brown-light: #a18a6b;
+
+  --color-mocha-light: #dec2a1;
+  --color-mocha-soft: #e8ddd0;
+  --color-mocha-tint: #f5ece0;
+
+  --color-cream: #eae0d5;
+  --color-cream-canvas: #faf5ee;
+  --color-cream-light: #fff8f3;
+  --color-cream-surface: #f8f4ef;
+  --color-cream-container: #f7ece1;
+  --color-cream-group: #f2ece3;
+  --color-cream-border: #dfd5c7;
+  --color-cream-stroke: #e3d5c5;
+
+  /* Semantic Roles */
+  --bg-app: var(--color-cream-canvas);
+  --bg-surface: var(--color-cream-light);
+  --bg-surface-alt: var(--color-cream-container);
+  --bg-surface-group: var(--color-cream-group);
+  --bg-surface-accent: var(--color-mocha-tint);
+  --bg-surface-dark: var(--color-espresso-hero);
+
+  --text-primary: var(--color-espresso);
+  --text-secondary: var(--color-brown-mid);
+  --text-muted: var(--color-brown-sand);
+  --text-on-dark: var(--color-cream-light);
+
+  --border-subtle: var(--color-cream-border);
+  --border-stroke: var(--color-cream-stroke);
+  --border-strong: #c8b6a2;
+
+  --color-error: #8c2e24;
+  --color-error-bg: #f5e2df;
+  --color-success: #3f5e4d;
+
+  /* Typography */
+  --font-heading: 'Sora', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Radii */
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --radius-pill: 9999px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 4px rgba(28, 17, 12, 0.03);
+  --shadow-sm: 0 2px 12px rgba(28, 17, 12, 0.04);
+  --shadow-md: 0 4px 24px rgba(28, 18, 12, 0.08);
+  --shadow-cta: 0 3px 10px rgba(28, 18, 12, 0.2);
+
+  /* Layout */
+  --nav-height: 64px;
+  --sidebar-width: 232px;
+}
