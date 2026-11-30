@@ -1,13 +1,15 @@
-import { ArrowLeft, Download, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, Download, Smartphone, Trash2, Upload } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useServices } from '../../app/ServicesContext';
+import { useInstallPrompt } from '../../services/pwa/installPrompt';
 import { toLocalDateKey } from '../../utils/dates/dateUtils';
 
 export function SettingsPage() {
   const navigate = useNavigate();
   const services = useServices();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { canInstall, isInstalled, isIosSafari, promptInstall } = useInstallPrompt();
 
   const [clearStepOpen, setClearStepOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState('');
@@ -73,6 +75,32 @@ export function SettingsPage() {
           <h1 className="page-title">Settings</h1>
         </div>
       </div>
+
+      {(canInstall || isInstalled || isIosSafari) && (
+        <section className="group-card">
+          {canInstall ? (
+            <button
+              type="button"
+              className="btn btn-accent btn-full"
+              onClick={() => {
+                void promptInstall();
+              }}
+            >
+              <Smartphone size={18} aria-hidden="true" />
+              <span>Install App</span>
+            </button>
+          ) : isInstalled ? (
+            <div className="row-inline" style={{ justifyContent: 'space-between' }}>
+              <span className="field-label">App</span>
+              <strong>Installed</strong>
+            </div>
+          ) : (
+            <p className="field-label">
+              To install on iOS: tap Share, then Add to Home Screen.
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="group-card">
         <button
