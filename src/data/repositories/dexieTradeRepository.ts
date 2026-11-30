@@ -142,9 +142,11 @@ export class DexieTradeRepository implements TradeRepository {
     const totalBill = validated.totalBill ?? null;
 
     const brokerageAmountSnapshot =
-      existing.brokerageRateSnapshot !== null && totalBill !== null
+      existing.brokerageRateSnapshot !== null && totalBill !== null && totalBill > 0
         ? calculateBrokeragePaise(totalBill, existing.brokerageRateSnapshot)
         : null;
+    const brokerageRateSnapshot =
+      totalBill !== null && totalBill > 0 ? existing.brokerageRateSnapshot : null;
 
     const updated = validateWithSchema(
       TradeSchema,
@@ -162,6 +164,7 @@ export class DexieTradeRepository implements TradeRepository {
         billNumber,
         note,
         updatedAt: nowIsoString(),
+        brokerageRateSnapshot,
         brokerageAmountSnapshot,
       },
       'Invalid trade record',

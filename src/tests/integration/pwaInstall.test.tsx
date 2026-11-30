@@ -28,13 +28,15 @@ describe('PWA Install Experience in Settings', () => {
     const services = createAppServices(database);
     const user = userEvent.setup();
 
-    render(
+    const view = render(
       <ServicesProvider services={services}>
         <MemoryRouter initialEntries={['/more/settings']}>
           <TestRoutes />
         </MemoryRouter>
       </ServicesProvider>,
     );
+
+    await screen.findByLabelText('Default brokerage (%)');
 
     const promptMock = vi.fn().mockResolvedValue(undefined);
     const installEvent = new Event('beforeinstallprompt') as Event & {
@@ -54,5 +56,6 @@ describe('PWA Install Experience in Settings', () => {
     await user.click(installBtn);
     expect(promptMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Install App' })).not.toBeInTheDocument();
+    view.unmount();
   });
 });

@@ -12,18 +12,18 @@ import { AppError } from '../../utils/validation/errors';
 
 export type ExportPeriodMode = 'monthly' | 'annual';
 export type ExportFileFormat = 'pdf' | 'excel';
+export const ALL_PARTIES_ID = 'ALL';
 
 export interface ExportRow {
   serial: number;
   date: string;
-  seller: string;
-  buyer: string;
+  fromParty: string;
+  toParty: string;
   product: string;
   quantity: string;
-  unit: string;
-  rateRupees: number;
-  totalBillRupees: number;
-  brokerageRupees?: number;
+  rateRupees: number | null;
+  totalBillRupees: number | null;
+  brokerageRupees?: number | null;
 }
 
 export interface ExportReportData {
@@ -35,6 +35,16 @@ export interface ExportReportData {
   rows: ExportRow[];
   totalBillRupees: number;
   totalBrokerageRupees?: number;
+}
+
+const inrNumberFormatter = new Intl.NumberFormat('en-IN', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function formatInrAmount(rupees: number | null): string {
+  if (rupees === null) return '—';
+  return `₹${inrNumberFormatter.format(rupees)}`;
 }
 
 function getDateRangeForPeriod(
@@ -81,6 +91,16 @@ export class ExportService {
     return allParties.filter((party) => activePartyIds.has(party.id));
   }
 
+  async hasTradesInPeriod(mode: ExportPeriodMode, period: string): Promise<boolean> {
+    try {
+      const { fromDateKey, toDateKey } = getDateRangeForPeriod(mode, period);
+      const trades = await this.tradeRepo.list({ fromDateKey, toDateKey });
+      return trades.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
   async buildReport(
     mode: ExportPeriodMode,
     period: string,
@@ -88,63 +108,77 @@ export class ExportService {
     includeBrokerage: boolean,
   ): Promise<ExportReportData> {
     const { fromDateKey, toDateKey, periodLabel } = getDateRangeForPeriod(mode, period);
+    const isAllParties = partyId === ALL_PARTIES_ID;
+
     const [trades, products, parties, brokerageSettings] = await Promise.all([
-      this.tradeRepo.list({ partyId, fromDateKey, toDateKey }),
+      this.tradeRepo.list({
+        ...(isAllParties ? {} : { partyId }),
+        fromDateKey,
+        toDateKey,
+      }),
       this.productRepo.listAll({ includeArchived: true }),
       this.partyRepo.listAll({ includeArchived: true }),
       this.brokerageRepo.get(),
     ]);
 
-    const party = parties.find((p) => p.id === partyId);
-    if (!party) {
-      throw new AppError('NOT_FOUND', 'Selected party not found.');
+    let partyName = 'All Parties';
+    if (!isAllParties) {
+      const party = parties.find((p) => p.id === partyId);
+      if (!party) {
+        throw new AppError('NOT_FOUND', 'Selected party not found.');
+      }
+      partyName = party.name;
     }
 
     if (trades.length === 0) {
       throw new AppError(
         'VALIDATION_ERROR',
-        `No trades found for ${party.name} in ${periodLabel}.`,
+        `No trades found for ${partyName} in ${periodLabel}.`,
       );
     }
 
     const productMap = new Map(products.map((p) => [p.id, p.name]));
     const partyMap = new Map(parties.map((p) => [p.id, p.name]));
 
-    // Chronological order for report rows
-    const chronological = [...trades].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    // Newest first
+    const ordered = [...trades].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     let totalBillPaise = 0;
     let totalBrokeragePaise = 0;
 
-    const rows: ExportRow[] = chronological.map((trade: Trade, index: number) => {
-      const billPaise = trade.totalBill ?? 0;
-      totalBillPaise += billPaise;
+    const rows: ExportRow[] = ordered.map((trade: Trade, index: number) => {
+      if (trade.totalBill !== null) {
+        totalBillPaise += trade.totalBill;
+      }
+
       const baseRow: ExportRow = {
         serial: index + 1,
         date: trade.localDateKey,
-        seller: trade.sellerPartyId ? (partyMap.get(trade.sellerPartyId) ?? '') : '',
-        buyer: trade.buyerPartyId ? (partyMap.get(trade.buyerPartyId) ?? '') : '',
+        fromParty: trade.sellerPartyId ? (partyMap.get(trade.sellerPartyId) ?? '') : '',
+        toParty: trade.buyerPartyId ? (partyMap.get(trade.buyerPartyId) ?? '') : '',
         product: trade.productId ? (productMap.get(trade.productId) ?? '') : '',
-        quantity: trade.quantityValue ?? '',
-        unit: trade.quantityUnit ?? '',
-        rateRupees: trade.rate !== null ? paiseToRupees(trade.rate) : 0,
-        totalBillRupees: paiseToRupees(billPaise),
+        quantity: trade.quantityDisplay ?? '',
+        rateRupees: trade.rate !== null ? paiseToRupees(trade.rate) : null,
+        totalBillRupees: trade.totalBill !== null ? paiseToRupees(trade.totalBill) : null,
       };
 
       if (includeBrokerage) {
-        const brokeragePaise =
-          trade.brokerageAmountSnapshot ??
-          calculateBrokeragePaise(billPaise, brokerageSettings.defaultRatePercent);
-        totalBrokeragePaise += brokeragePaise;
-        baseRow.brokerageRupees = paiseToRupees(brokeragePaise);
+        let brokeragePaise: number | null = null;
+        if (trade.totalBill !== null && trade.totalBill > 0) {
+          brokeragePaise =
+            trade.brokerageAmountSnapshot ??
+            calculateBrokeragePaise(trade.totalBill, brokerageSettings.defaultRatePercent);
+          totalBrokeragePaise += brokeragePaise;
+        }
+        baseRow.brokerageRupees = brokeragePaise !== null ? paiseToRupees(brokeragePaise) : null;
       }
 
       return baseRow;
     });
 
     return {
-      title: 'WYPAR Trade Report',
-      partyName: party.name,
+      title: 'VYPAR Trade Report',
+      partyName,
       periodLabel,
       generatedDate: formatShortDate(nowIsoString()),
       includeBrokerage,
@@ -155,43 +189,57 @@ export class ExportService {
   }
 
   async generatePdfBlob(report: ExportReportData): Promise<Blob> {
-    const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    const [
+      { jsPDF },
+      { default: autoTable },
+      { DEJAVU_SANS_REGULAR_BASE64, DEJAVU_SANS_BOLD_BASE64 },
+    ] = await Promise.all([
       import('jspdf'),
       import('jspdf-autotable'),
+      import('./dejavuFonts'),
     ]);
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
 
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+    doc.addFileToVFS('DejaVuSans.ttf', DEJAVU_SANS_REGULAR_BASE64);
+    doc.addFont('DejaVuSans.ttf', 'DejaVuSans', 'normal');
+    doc.addFileToVFS('DejaVuSans-Bold.ttf', DEJAVU_SANS_BOLD_BASE64);
+    doc.addFont('DejaVuSans-Bold.ttf', 'DejaVuSans', 'bold');
+
+    const activeFont = 'DejaVuSans';
+    doc.setFont(activeFont, 'bold');
     doc.setFontSize(16);
-    doc.text(report.title, 40, 40);
+    doc.setTextColor(28, 17, 12);
+    doc.text(report.title, 40, 38);
+
+    doc.setFont(activeFont, 'normal');
     doc.setFontSize(10);
-    doc.text(`Party: ${report.partyName}`, 40, 60);
-    doc.text(`Period: ${report.periodLabel}`, 240, 60);
-    doc.text(`Generated: ${report.generatedDate}`, 420, 60);
+    doc.setTextColor(99, 74, 56);
+    doc.text(`Party: ${report.partyName}`, 40, 56);
+    doc.text(`Period: ${report.periodLabel}`, 280, 56);
+    doc.text(`Generated: ${report.generatedDate}`, 460, 56);
 
     const headers = [
       'S.No',
       'Date',
-      'Seller',
-      'Buyer',
+      'From Party',
+      'To Party',
       'Product',
       'Quantity',
-      'Unit',
-      'Rate (Rs)',
-      'Total Bill (Rs)',
-      ...(report.includeBrokerage ? ['Brokerage (Rs)'] : []),
+      'Rate',
+      'Total Amount',
+      ...(report.includeBrokerage ? ['Brokerage'] : []),
     ];
 
     const body = report.rows.map((row) => [
       String(row.serial),
       row.date,
-      row.seller,
-      row.buyer,
-      row.product,
-      row.quantity,
-      row.unit,
-      row.rateRupees.toFixed(2),
-      row.totalBillRupees.toFixed(2),
-      ...(report.includeBrokerage ? [(row.brokerageRupees ?? 0).toFixed(2)] : []),
+      row.fromParty || '—',
+      row.toParty || '—',
+      row.product || '—',
+      row.quantity || '—',
+      formatInrAmount(row.rateRupees),
+      formatInrAmount(row.totalBillRupees),
+      ...(report.includeBrokerage ? [formatInrAmount(row.brokerageRupees ?? null)] : []),
     ]);
 
     const totalsRow = [
@@ -202,25 +250,66 @@ export class ExportService {
       'TOTAL',
       '',
       '',
-      '',
-      report.totalBillRupees.toFixed(2),
-      ...(report.includeBrokerage ? [(report.totalBrokerageRupees ?? 0).toFixed(2)] : []),
+      formatInrAmount(report.totalBillRupees),
+      ...(report.includeBrokerage ? [formatInrAmount(report.totalBrokerageRupees ?? 0)] : []),
     ];
 
+    const totalPagesPlaceholder = '{total_pages_count_string}';
+
     autoTable(doc, {
-      startY: 76,
+      startY: 72,
+      margin: { left: 40, right: 40, bottom: 40 },
       head: [headers],
       body: [...body, totalsRow],
       showHead: 'everyPage',
-      styles: { fontSize: 8.5, cellPadding: 5 },
-      headStyles: { fillColor: [28, 17, 12], textColor: [246, 241, 235] },
+      styles: {
+        font: activeFont,
+        fontSize: 8.5,
+        cellPadding: 5,
+        textColor: [28, 17, 12],
+        lineColor: [223, 213, 199],
+        lineWidth: 0.5,
+      },
+      headStyles: {
+        font: activeFont,
+        fontStyle: 'bold',
+        fillColor: [28, 17, 12],
+        textColor: [250, 245, 238],
+      },
+      alternateRowStyles: {
+        fillColor: [250, 245, 238],
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 34 },
+        6: { halign: 'right' },
+        7: { halign: 'right' },
+        ...(report.includeBrokerage ? { 8: { halign: 'right' } } : {}),
+      },
       didParseCell: (data) => {
         if (data.row.index === body.length) {
           data.cell.styles.fontStyle = 'bold';
-          data.cell.styles.fillColor = [242, 213, 179];
+          data.cell.styles.fillColor = [232, 221, 208];
         }
       },
+      didDrawPage: (data) => {
+        const pageSize = doc.internal.pageSize;
+        const pageHeight = pageSize.getHeight();
+        const pageWidth = pageSize.getWidth();
+        doc.setFont(activeFont, 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(136, 113, 83);
+        doc.text(
+          `Page ${String(data.pageNumber)} of ${totalPagesPlaceholder}`,
+          pageWidth - 40,
+          pageHeight - 18,
+          { align: 'right' },
+        );
+      },
     });
+
+    if (typeof doc.putTotalPages === 'function') {
+      doc.putTotalPages(totalPagesPlaceholder);
+    }
 
     return doc.output('blob');
   }
@@ -228,52 +317,67 @@ export class ExportService {
   async generateExcelBlob(report: ExportReportData): Promise<Blob> {
     const { default: ExcelJS } = await import('exceljs');
     const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'VYPAR';
+    workbook.created = new Date();
+
     const sheet = workbook.addWorksheet('Trade Report', {
       views: [{ state: 'frozen', ySplit: 5 }],
     });
 
-    sheet.addRow([report.title]);
-    sheet.addRow([`Party: ${report.partyName}`, `Period: ${report.periodLabel}`, `Generated: ${report.generatedDate}`]);
+    const titleRow = sheet.addRow([report.title]);
+    titleRow.font = { bold: true, size: 14, color: { argb: 'FF1C110C' } };
+
+    const metaRow = sheet.addRow([
+      `Party: ${report.partyName}`,
+      `Period: ${report.periodLabel}`,
+      `Generated: ${report.generatedDate}`,
+    ]);
+    metaRow.font = { size: 10, color: { argb: 'FF634A38' } };
+
     sheet.addRow([]);
     sheet.addRow([]);
 
     const headers = [
-      'S.No',
+      'Serial Number',
       'Date',
-      'Seller',
-      'Buyer',
+      'From Party',
+      'To Party',
       'Product',
       'Quantity',
-      'Unit',
-      'Rate (₹)',
-      'Total bill (₹)',
-      ...(report.includeBrokerage ? ['Brokerage (₹)'] : []),
+      'Rate',
+      'Total Amount',
+      ...(report.includeBrokerage ? ['Brokerage'] : []),
     ];
 
     const headerRow = sheet.addRow(headers);
-    headerRow.font = { bold: true, color: { argb: 'FFF6F1EB' } };
+    headerRow.font = { bold: true, color: { argb: 'FFFAF5EE' } };
     headerRow.fill = {
       type: 'pattern',
       pattern: 'solid',
       fgColor: { argb: 'FF1C110C' },
     };
+    headerRow.alignment = { vertical: 'middle' };
 
     for (const row of report.rows) {
-      const values: (string | number)[] = [
+      const values: (string | number | null)[] = [
         row.serial,
         row.date,
-        row.seller,
-        row.buyer,
-        row.product,
-        row.quantity,
-        row.unit,
+        row.fromParty || '',
+        row.toParty || '',
+        row.product || '',
+        row.quantity || '',
         row.rateRupees,
         row.totalBillRupees,
       ];
       if (report.includeBrokerage) {
-        values.push(row.brokerageRupees ?? 0);
+        values.push(row.brokerageRupees ?? null);
       }
-      sheet.addRow(values);
+      const addedRow = sheet.addRow(values);
+      addedRow.getCell(7).numFmt = '₹#,##0.00';
+      addedRow.getCell(8).numFmt = '₹#,##0.00';
+      if (report.includeBrokerage) {
+        addedRow.getCell(9).numFmt = '₹#,##0.00';
+      }
     }
 
     const totalValues: (string | number)[] = [
@@ -284,16 +388,24 @@ export class ExportService {
       'TOTAL',
       '',
       '',
-      '',
       report.totalBillRupees,
     ];
     if (report.includeBrokerage) {
       totalValues.push(report.totalBrokerageRupees ?? 0);
     }
     const totalRow = sheet.addRow(totalValues);
-    totalRow.font = { bold: true };
+    totalRow.font = { bold: true, color: { argb: 'FF1C110C' } };
+    totalRow.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFE8DDD0' },
+    };
+    totalRow.getCell(8).numFmt = '₹#,##0.00';
+    if (report.includeBrokerage) {
+      totalRow.getCell(9).numFmt = '₹#,##0.00';
+    }
 
-    const widths = [8, 13, 20, 20, 20, 12, 10, 14, 16, ...(report.includeBrokerage ? [16] : [])];
+    const widths = [14, 13, 22, 22, 20, 14, 15, 17, ...(report.includeBrokerage ? [17] : [])];
     widths.forEach((w, idx) => {
       sheet.getColumn(idx + 1).width = w;
     });

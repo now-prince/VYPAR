@@ -136,17 +136,33 @@ describe('WYPAR Phase 5 Full Screen Audit', () => {
     });
     pinView.unmount();
 
-    // Brokerage daily, weekly, monthly summaries + snapshot
+    // Brokerage daily, weekly, monthly, yearly, total summaries + automatic snapshot & rate override
     const brokView = renderApp(services, ['/more/brokerage']);
     expect(await screen.findByText('Today total')).toBeInTheDocument();
     expect(screen.getByText('This week total')).toBeInTheDocument();
     expect(screen.getByText('This month total')).toBeInTheDocument();
-    await user.click(await screen.findByRole('button', { name: 'Calculate' }));
+    expect(screen.getByText('This year total')).toBeInTheDocument();
+    expect(screen.getByText('Total brokerage')).toBeInTheDocument();
     expect(await screen.findAllByText(/7\.50/)).not.toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Edit brokerage rate for Chana' }));
+    const overrideInput = screen.getByLabelText('Trade brokerage percentage');
+    await user.clear(overrideInput);
+    await user.type(overrideInput, '1.5');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findAllByText(/15\.00/)).not.toHaveLength(0);
     brokView.unmount();
 
-    // Settings CLEAR confirmation
+    // Settings theme toggle, default brokerage rate, version 1.2, and CLEAR confirmation
     const setView = renderApp(services, ['/more/settings']);
+    expect(screen.getByText('VYPAR 1.2')).toBeInTheDocument();
+    expect(screen.getByLabelText('Default brokerage (%)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Share Backup' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore Backup' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Dark' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    await user.click(screen.getByRole('button', { name: 'Light' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+
     await user.click(screen.getByRole('button', { name: 'Clear all data' }));
     const confirmBtn = screen.getByRole('button', { name: 'Confirm Clear' });
     expect(confirmBtn).toBeDisabled();

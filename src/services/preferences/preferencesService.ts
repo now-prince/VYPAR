@@ -5,6 +5,7 @@ const STORAGE_KEY = 'wypar_preferences';
 const DEFAULT_PREFERENCES: Preferences = {
   includeBrokerageInExport: false,
   lastExportFormat: 'pdf',
+  theme: 'light',
 };
 
 export function loadPreferences(): Preferences {
@@ -18,11 +19,13 @@ export function loadPreferences(): Preferences {
   }
 }
 
-export function savePreferences(prefs: Preferences): void {
+export function savePreferences(prefs: Partial<Preferences>): Preferences {
+  const merged: Preferences = { ...loadPreferences(), ...prefs };
   try {
-    const validated = PreferencesSchema.parse(prefs);
+    const validated = PreferencesSchema.parse(merged);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(validated));
+    return validated;
   } catch {
-    // Ignore storage quota or serialization errors for non-critical UI preferences
+    return merged;
   }
 }

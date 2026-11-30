@@ -114,7 +114,7 @@ describe('TradeService, BrokerageService, and PinboardService', () => {
     ).rejects.toThrow(AppError);
   });
 
-  it('snapshots brokerage without retroactively altering historical trades and keeps Pinboard independent', async () => {
+  it('auto-applies default brokerage, updates when rate or amount changes, skips incomplete trades, and preserves history', async () => {
     const database = createTestDb();
     dbs.push(database);
     const services = createAppServices(database);
@@ -133,25 +133,69 @@ describe('TradeService, BrokerageService, and PinboardService', () => {
     expect(pins).toHaveLength(1);
     expect(pins[0]?.price).toBe(95000);
 
+    // Eligible trade automatically receives default 0.75% brokerage snapshot on creation
+    // ₹1,00,000 (10,000,000 paise) * 0.75% = ₹750 (75,000 paise)
     const trade = await services.trades.createTrade({
       productId: product.id,
       sellerPartyId: seller.id,
       buyerPartyId: buyer.id,
       quantityValue: '10',
-      rate: 10000,
-      totalBill: 100000,
+      rate: 1000000,
+      totalBill: 10000000,
       calculationMode: 'manual',
     });
-    expect(trade.rate).toBe(10000); // Pinboard price never alters trade rate
+    expect(trade.rate).toBe(1000000); // Pinboard price never alters trade rate
+    expect(trade.brokerageRateSnapshot).toBe(0.75);
+    expect(trade.brokerageAmountSnapshot).toBe(75000);
 
-    const snapshotted = await services.brokerage.applySnapshotToTrade(trade.id);
-    expect(snapshotted.brokerageRateSnapshot).toBe(0.75);
-    expect(snapshotted.brokerageAmountSnapshot).toBe(750);
+    // Incomplete trade (null totalBill) must NOT have brokerage calculated
+    const incompleteTrade = await services.trades.createTrade({
+      productId: product.id,
+      sellerPartyId: seller.id,
+      quantityValue: '5',
+      calculationMode: 'manual',
+    });
+    expect(incompleteTrade.brokerageRateSnapshot).toBeNull();
+    expect(incompleteTrade.brokerageAmountSnapshot).toBeNull();
+    await expect(services.brokerage.applySnapshotToTrade(incompleteTrade.id)).rejects.toThrow(
+      AppError,
+    );
 
-    // Change default rate to 1.5%: historical snapshot must remain 0.75% / 750 paise
+    // Updating trade amount recalculates brokerage using the trade's rate (no duplicate accumulation)
+    const editedTrade = await services.trades.updateTrade(trade.id, {
+      productId: product.id,
+      sellerPartyId: seller.id,
+      buyerPartyId: buyer.id,
+      quantityValue: '20',
+      rate: 1000000,
+      totalBill: 20000000,
+      calculationMode: 'manual',
+    });
+    expect(editedTrade.brokerageRateSnapshot).toBe(0.75);
+    expect(editedTrade.brokerageAmountSnapshot).toBe(150000);
+
+    // Per-trade percentage override recalculates cleanly
+    const overridden = await services.brokerage.applySnapshotToTrade(trade.id, 1.0);
+    expect(overridden.brokerageRateSnapshot).toBe(1.0);
+    expect(overridden.brokerageAmountSnapshot).toBe(200000);
+
+    // Change default rate to 1.5%: historical snapshot must remain 1.0% / 200000 paise
     await services.brokerage.updateDefaultRate(1.5);
     const historical = await services.trades.getTradeById(trade.id);
-    expect(historical?.brokerageRateSnapshot).toBe(0.75);
-    expect(historical?.brokerageAmountSnapshot).toBe(750);
+    expect(historical?.brokerageRateSnapshot).toBe(1.0);
+    expect(historical?.brokerageAmountSnapshot).toBe(200000);
+
+    // Future eligible trades automatically use the updated 1.5% default rate
+    const futureTrade = await services.trades.createTrade({
+      productId: product.id,
+      sellerPartyId: seller.id,
+      buyerPartyId: buyer.id,
+      quantityValue: '10',
+      rate: 1000000,
+      totalBill: 10000000,
+      calculationMode: 'manual',
+    });
+    expect(futureTrade.brokerageRateSnapshot).toBe(1.5);
+    expect(futureTrade.brokerageAmountSnapshot).toBe(150000);
   });
 });

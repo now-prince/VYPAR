@@ -110,6 +110,7 @@ describe('Domain Schemas', () => {
     expect(prefs).toEqual({
       includeBrokerageInExport: false,
       lastExportFormat: 'pdf',
+      theme: 'light',
     });
   });
 });

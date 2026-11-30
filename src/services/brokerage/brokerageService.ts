@@ -27,10 +27,10 @@ export class BrokerageService {
       throw new AppError('NOT_FOUND', 'Trade not found.');
     }
 
-    if (trade.totalBill === null) {
+    if (trade.totalBill === null || trade.totalBill <= 0) {
       throw new AppError(
         'VALIDATION_ERROR',
-        'Trade has no total bill amount for brokerage calculation.',
+        'Trade has no valid total bill amount for brokerage calculation.',
       );
     }
 
@@ -38,6 +38,10 @@ export class BrokerageService {
       overrideRatePercent !== undefined
         ? overrideRatePercent
         : (await this.settingsRepo.get()).defaultRatePercent;
+
+    if (!Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 100) {
+      throw new AppError('VALIDATION_ERROR', 'Brokerage percentage must be between 0 and 100.');
+    }
 
     const amountPaise = calculateBrokeragePaise(trade.totalBill, ratePercent);
     return this.tradeRepo.setBrokerageSnapshot(tradeId, ratePercent, amountPaise);

@@ -37,7 +37,7 @@ export function createAppServices(database: WyparDatabase = db): AppServices {
   return {
     products: new ProductService(productRepo),
     parties: new PartyService(partyRepo),
-    trades: new TradeService(tradeRepo, suggestionRepo),
+    trades: new TradeService(tradeRepo, suggestionRepo, brokerageRepo),
     brokerage: new BrokerageService(brokerageRepo, tradeRepo),
     pinboard: new PinboardService(pinboardRepo),
     backup: new BackupService(database),

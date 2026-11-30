@@ -156,7 +156,7 @@ export function TradingPerformanceChart({ trades }: TradingPerformanceChartProps
                     y1={y}
                     x2={chartRight}
                     y2={y}
-                    stroke="#E3D5C5"
+                    stroke="var(--border-stroke)"
                     strokeWidth="1"
                     strokeDasharray="3 3"
                   />
@@ -164,7 +164,7 @@ export function TradingPerformanceChart({ trades }: TradingPerformanceChartProps
                     x="0"
                     y={y + 3}
                     fontSize="9"
-                    fill="#887153"
+                    fill="var(--text-muted)"
                     fontFamily="Manrope, sans-serif"
                   >
                     {formatCompactAxis(Math.round(maxPaise * ratio))}
@@ -178,7 +178,7 @@ export function TradingPerformanceChart({ trades }: TradingPerformanceChartProps
               <path
                 d={linePath}
                 fill="none"
-                stroke="url(#wyparLineGrad)"
+                stroke="var(--text-secondary)"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -193,8 +193,8 @@ export function TradingPerformanceChart({ trades }: TradingPerformanceChartProps
                   cx={pt.x}
                   cy={pt.y}
                   r={isSelected ? 5 : pt.totalPaise > 0 ? 3.2 : 2.2}
-                  fill={isSelected ? '#1C110C' : '#523B2D'}
-                  stroke="#FFF8F3"
+                  fill={isSelected ? 'var(--text-primary)' : 'var(--text-secondary)'}
+                  stroke="var(--bg-surface)"
                   strokeWidth="1.5"
                   style={{ cursor: 'pointer' }}
                   aria-label={`${pt.label}: ${formatRupees(pt.totalPaise)}`}
@@ -224,7 +224,7 @@ export function TradingPerformanceChart({ trades }: TradingPerformanceChartProps
                   textAnchor={idx === 0 ? 'start' : idx === coords.length - 1 ? 'end' : 'middle'}
                   fontSize="9"
                   fontWeight={pt.label === 'Today' ? '600' : '400'}
-                  fill={pt.label === 'Today' ? '#1C110C' : '#887153'}
+                  fill={pt.label === 'Today' ? 'var(--text-primary)' : 'var(--text-muted)'}
                   fontFamily="Manrope, sans-serif"
                 >
                   {pt.label}

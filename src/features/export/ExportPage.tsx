@@ -4,31 +4,26 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useServices } from '../../app/ServicesContext';
 import type { Party } from '../../domain/models';
-import type { ExportFileFormat, ExportPeriodMode } from '../../services';
+import {
+  ALL_PARTIES_ID,
+  type ExportFileFormat,
+  type ExportPeriodMode,
+} from '../../services';
+import { saveAndShareExport } from '../../services/exports/fileSaver';
 import { loadPreferences, savePreferences } from '../../services/preferences/preferencesService';
-
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
 
 export function ExportPage() {
   const navigate = useNavigate();
   const services = useServices();
   const initialPrefs = loadPreferences();
 
+  const [fileFormat, setFileFormat] = useState<ExportFileFormat>(initialPrefs.lastExportFormat);
   const [mode, setMode] = useState<ExportPeriodMode>('monthly');
   const [monthPeriod, setMonthPeriod] = useState(() => format(new Date(), 'yyyy-MM'));
   const [yearPeriod, setYearPeriod] = useState(() => format(new Date(), 'yyyy'));
   const [parties, setParties] = useState<Party[]>([]);
-  const [selectedPartyId, setSelectedPartyId] = useState('');
-  const [fileFormat, setFileFormat] = useState<ExportFileFormat>(initialPrefs.lastExportFormat);
+  const [hasTrades, setHasTrades] = useState(false);
+  const [selectedPartyId, setSelectedPartyId] = useState<string>(ALL_PARTIES_ID);
   const [includeBrokerage, setIncludeBrokerage] = useState(initialPrefs.includeBrokerageInExport);
   const [generating, setGenerating] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -41,14 +36,24 @@ export function ExportPage() {
     const loadParties = async () => {
       setError(null);
       try {
-        const list = await services.exports.listPartiesInPeriod(mode, activePeriod);
+        const [list, periodHasTrades] = await Promise.all([
+          services.exports.listPartiesInPeriod(mode, activePeriod),
+          services.exports.hasTradesInPeriod(mode, activePeriod),
+        ]);
         if (!active) return;
         setParties(list);
-        if (!list.some((p) => p.id === selectedPartyId)) {
-          setSelectedPartyId(list[0]?.id ?? '');
+        setHasTrades(periodHasTrades);
+        if (
+          selectedPartyId !== ALL_PARTIES_ID &&
+          !list.some((p) => p.id === selectedPartyId)
+        ) {
+          setSelectedPartyId(ALL_PARTIES_ID);
         }
       } catch {
-        if (active) setParties([]);
+        if (active) {
+          setParties([]);
+          setHasTrades(false);
+        }
       }
     };
     void loadParties();
@@ -58,7 +63,7 @@ export function ExportPage() {
   }, [services, mode, activePeriod, selectedPartyId]);
 
   const handleGenerate = async () => {
-    if (!selectedPartyId || generating) return;
+    if (!hasTrades || generating) return;
     setGenerating(true);
     setError(null);
     setMessage(null);
@@ -72,19 +77,23 @@ export function ExportPage() {
       const report = await services.exports.buildReport(
         mode,
         activePeriod,
-        selectedPartyId,
+        selectedPartyId || ALL_PARTIES_ID,
         includeBrokerage,
       );
 
       const safeParty = report.partyName.replace(/[^a-zA-Z0-9_-]+/g, '_');
-      if (fileFormat === 'pdf') {
-        const blob = await services.exports.generatePdfBlob(report);
-        triggerDownload(blob, `WYPAR_${safeParty}_${report.periodLabel}.pdf`);
-      } else {
-        const blob = await services.exports.generateExcelBlob(report);
-        triggerDownload(blob, `WYPAR_${safeParty}_${report.periodLabel}.xlsx`);
-      }
-      setMessage(`Exported ${String(report.rows.length)} trade(s) for ${report.partyName}.`);
+      const ext = fileFormat === 'pdf' ? 'pdf' : 'xlsx';
+      const filename = `VYPAR_${safeParty}_${report.periodLabel}.${ext}`;
+      const blob =
+        fileFormat === 'pdf'
+          ? await services.exports.generatePdfBlob(report)
+          : await services.exports.generateExcelBlob(report);
+
+      const outcome = await saveAndShareExport(blob, filename);
+      const savedNote = outcome.savedToDocuments ? ` (saved to Documents/VYPAR)` : '';
+      setMessage(
+        `Exported ${String(report.rows.length)} trade(s) for ${report.partyName}${savedNote}.`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Export failed.');
     } finally {
@@ -111,6 +120,30 @@ export function ExportPage() {
       </div>
 
       <section className="group-card">
+        <div className="field-group">
+          <span className="field-label">Format</span>
+          <div className="segmented-control">
+            <button
+              type="button"
+              className={`segmented-btn${fileFormat === 'pdf' ? ' segmented-btn--active' : ''}`}
+              onClick={() => {
+                setFileFormat('pdf');
+              }}
+            >
+              PDF
+            </button>
+            <button
+              type="button"
+              className={`segmented-btn${fileFormat === 'excel' ? ' segmented-btn--active' : ''}`}
+              onClick={() => {
+                setFileFormat('excel');
+              }}
+            >
+              Excel
+            </button>
+          </div>
+        </div>
+
         <div className="field-group">
           <span className="field-label">Period type</span>
           <div className="segmented-control">
@@ -168,8 +201,8 @@ export function ExportPage() {
           <label htmlFor="export-party" className="field-label">
             Party
           </label>
-          {parties.length === 0 ? (
-            <p className="field-label">No parties with trades in this period.</p>
+          {!hasTrades ? (
+            <p className="field-label">No trades recorded in this period.</p>
           ) : (
             <select
               id="export-party"
@@ -179,6 +212,7 @@ export function ExportPage() {
                 setSelectedPartyId(e.target.value);
               }}
             >
+              <option value={ALL_PARTIES_ID}>All Parties</option>
               {parties.map((party) => (
                 <option key={party.id} value={party.id}>
                   {party.name}
@@ -186,30 +220,6 @@ export function ExportPage() {
               ))}
             </select>
           )}
-        </div>
-
-        <div className="field-group">
-          <span className="field-label">Format</span>
-          <div className="segmented-control">
-            <button
-              type="button"
-              className={`segmented-btn${fileFormat === 'pdf' ? ' segmented-btn--active' : ''}`}
-              onClick={() => {
-                setFileFormat('pdf');
-              }}
-            >
-              PDF
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn${fileFormat === 'excel' ? ' segmented-btn--active' : ''}`}
-              onClick={() => {
-                setFileFormat('excel');
-              }}
-            >
-              Excel
-            </button>
-          </div>
         </div>
 
         <label className="row-inline" htmlFor="export-include-brokerage">
@@ -234,13 +244,13 @@ export function ExportPage() {
         <button
           type="button"
           className="btn btn-primary btn-full"
-          disabled={!selectedPartyId || generating}
+          disabled={!hasTrades || generating}
           onClick={() => {
             void handleGenerate();
           }}
         >
           <Download size={18} aria-hidden="true" />
-          <span>{generating ? 'Generating...' : 'Generate Report'}</span>
+          <span>{generating ? 'Generating...' : 'Generate & Share Report'}</span>
         </button>
       </section>
     </div>

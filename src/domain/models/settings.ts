@@ -34,9 +34,13 @@ export const QuantitySuggestionSchema = z.object({
 
 export type QuantitySuggestion = z.infer<typeof QuantitySuggestionSchema>;
 
+export const ThemeModeSchema = z.enum(['light', 'dark']);
+export type ThemeMode = z.infer<typeof ThemeModeSchema>;
+
 export const PreferencesSchema = z.object({
   includeBrokerageInExport: z.boolean().default(false),
   lastExportFormat: z.enum(['pdf', 'excel']).default('pdf'),
+  theme: ThemeModeSchema.default('light'),
 });
 
 export type Preferences = z.infer<typeof PreferencesSchema>;
